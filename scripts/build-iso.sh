@@ -1,32 +1,30 @@
 #!/usr/bin/env bash
-# Remasters the ReactOS install ISO: adds the avocadOS payload under \avocados on the disc.
+# Remasters the ReactOS install ISO so that the real ReactOS installer also copies the avocados
+# desktop and apps (build/tree) and makes the avocados shell the default shell.
 # usage: scripts/build-iso.sh [output.iso]
-# Set AVOCADOS_UNATTEND=1 to also add the unattended-install file (CI test builds only).
+# Set AVOCADOS_UNATTEND=1 to also add an unattended-install file (CI test builds only: it would
+# wipe the first disk, so the downloadable ISO never ships it).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ISO_IN=$(ls cache/reactos/*.iso | head -n1)
-OUT=${1:-dist/avocadOS.iso}
-P=build/payload
+OUT=${1:-dist/avocados.iso}
+mkdir -p "$(dirname "$OUT")" build/iso
 
-rm -rf "$P"
-chmod -R u+w build 2>/dev/null || true
-mkdir -p "$P/avocados/apps" "$P/avocados/avocadOS/config" "$P/avocados/avocadOS/wallpapers" "$(dirname "$OUT")"
+x() { xorriso -osirrox on -indev "$ISO_IN" -extract "$1" "$2" >/dev/null 2>&1; }
+rm -f build/iso/*
+x /reactos/reactos.cab build/iso/reactos.orig.cab
+x /reactos/reactos.inf build/iso/reactos.orig.inf
+x /reactos/registry.inf build/iso/registry.orig.inf
 
-# Windows batch files need CRLF line endings.
-sed 's/\r$//; s/$/\r/' kit/first-boot.cmd > "$P/avocados/first-boot.cmd"
-cp build/avocado-shell.exe "$P/avocados/avocadOS/"
-cp kit/apps.ini "$P/avocados/avocadOS/config/"
-cp kit/devtools.html "$P/avocados/avocadOS/"
-cp build/wallpapers/*.bmp "$P/avocados/avocadOS/wallpapers/"
-cp cache/firefox.exe cache/vlc.exe cache/libreoffice.msi cache/python.msi "$P/avocados/apps/"
+python3 -I tools/make-payload.py --cab build/iso/reactos.orig.cab --inf build/iso/reactos.orig.inf \
+    --tree build/tree --out-cab build/iso/reactos.cab --out-inf build/iso/reactos.inf
+python3 -I tools/patch-registry.py build/iso/registry.orig.inf build/iso/registry.inf
 
-# Hook first-boot.cmd into ReactOS's first logon by patching registry.inf from the source disc.
-xorriso -osirrox on -indev "$ISO_IN" -extract /reactos/registry.inf build/registry.orig.inf >/dev/null 2>&1
-python3 -I tools/patch-registry.py build/registry.orig.inf build/registry.patched.inf
-
-ARGS=(-indev "$ISO_IN" -outdev "$OUT" -boot_image any replay -joliet on -map "$P/avocados" /avocados
-      -map build/registry.patched.inf /reactos/registry.inf)
+ARGS=(-indev "$ISO_IN" -outdev "$OUT" -boot_image any replay -joliet on
+      -map build/iso/reactos.cab /reactos/reactos.cab
+      -map build/iso/reactos.inf /reactos/reactos.inf
+      -map build/iso/registry.inf /reactos/registry.inf)
 if [ "${AVOCADOS_UNATTEND:-0}" = "1" ]; then
     ARGS+=(-map kit/unattend-ci.inf /reactos/unattend.inf)
 fi

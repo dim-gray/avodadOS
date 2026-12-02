@@ -20,7 +20,7 @@ ARGS=(-m 768 -accel kvm -accel tcg -cpu qemu32 -vga std
       -netdev user,id=n0 -device rtl8139,netdev=n0
       -display none -monitor "unix:$MON,server,nowait" -serial none)
 if [ "$MODE" = "install" ]; then
-    qemu-img create -f qcow2 "$OUT/disk.qcow2" 4G >/dev/null
+    qemu-img create -f qcow2 "$OUT/disk.qcow2" 8G >/dev/null
     ARGS+=(-drive "file=$OUT/disk.qcow2,format=qcow2,if=ide,index=0" -boot order=c,once=d)
 fi
 ARGS+=(-cdrom "$ISO")

@@ -6,6 +6,7 @@ on:
     paths-ignore:
       - scripts/inspect-iso.sh
       - .github/workflows/inspect.yml
+      - .github/workflows/shell-check.yml
   workflow_dispatch:
     inputs:
       reactos_version:
@@ -19,89 +20,86 @@ on:
 permissions:
   contents: write
 
+env:
+  REACTOS_VERSION: ${{ inputs.reactos_version }}
+  TOOLS: mingw-w64 xorriso unzip python3 qemu-system-x86 qemu-utils socat imagemagick tesseract-ocr cabextract gcab p7zip-full msitools mtools dosfstools fdisk
+
 jobs:
-  iso:
+  # Quick preview: just ReactOS + the avocados desktop (no apps). Installs in a few minutes and
+  # publishes screenshots to the branch ci-shots-lite so the look of the desktop can be checked.
+  preview:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    env:
-      REACTOS_VERSION: ${{ inputs.reactos_version }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install build tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y mingw-w64 xorriso unzip python3 qemu-system-x86 qemu-utils socat imagemagick tesseract-ocr
-
-      - name: Cache downloads
-        uses: actions/cache@v4
+      - run: sudo apt-get update && sudo apt-get install -y $TOOLS
+      - uses: actions/cache@v4
         with:
           path: cache
           key: sources-${{ hashFiles('kit/sources.env', 'scripts/fetch.sh') }}-${{ inputs.reactos_version }}
-
       - name: Download ReactOS and apps
         run: ./scripts/fetch.sh
-
-      - name: Build shell and wallpapers
+      - name: Build shell, wallpapers and the lite ISO
         run: |
           ./scripts/build-shell.sh
           python3 tools/make_wallpapers.py build/wallpapers
+          AVOCADOS_TEST=1 ./scripts/stage-apps.sh lite
+          AVOCADOS_UNATTEND=1 ./scripts/build-iso.sh dist/avocados-lite.iso
+      - name: Install in QEMU and watch the desktop
+        run: EXPECT=avocados ./scripts/qemu-smoke.sh dist/avocados-lite.iso dist/shots-lite 14 install
+      - name: Collect the shell log from the installed disk
+        if: always()
+        run: ./scripts/collect-log.sh dist/shots-lite
+      - name: Publish screenshots
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts/push-shots.sh dist/shots-lite lite
 
-      - name: Build the avocadOS ISO
-        run: ./scripts/build-iso.sh dist/avocadOS.iso
-
-      - name: Boot the ISO in QEMU
-        run: ./scripts/qemu-smoke.sh dist/avocadOS.iso dist/shots-boot 3 boot
-
+  full:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y $TOOLS
+      - uses: actions/cache@v4
+        with:
+          path: cache
+          key: sources-${{ hashFiles('kit/sources.env', 'scripts/fetch.sh') }}-${{ inputs.reactos_version }}
+      - name: Download ReactOS and apps
+        run: ./scripts/fetch.sh
+      - name: Build the shell, wallpapers and unpack the apps
+        run: |
+          ./scripts/build-shell.sh
+          python3 tools/make_wallpapers.py build/wallpapers
+          ./scripts/stage-apps.sh full
+      - name: Build the avocados ISO
+        run: ./scripts/build-iso.sh dist/avocados.iso
       - name: Upload the ISO
         uses: actions/upload-artifact@v4
         with:
-          name: avocadOS-iso
-          path: dist/avocadOS.iso
+          name: avocados-iso
+          path: dist/avocados.iso
           compression-level: 0
-
-      - name: Upload boot screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: screenshots-boot
-          path: dist/shots-boot/*.png
-
       - name: Publish release
         if: ${{ inputs.publish_release }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: avocados-${{ github.run_number }}
-          name: avocadOS build ${{ github.run_number }}
-          files: dist/avocadOS.iso
-
-  install-test:
-    # Experimental: runs an unattended ReactOS install in QEMU to see how far it gets.
-    needs: iso
-    runs-on: ubuntu-latest
-    timeout-minutes: 75
-    continue-on-error: true
-    env:
-      REACTOS_VERSION: ${{ inputs.reactos_version }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install tools
+          name: avocados build ${{ github.run_number }}
+          files: dist/avocados.iso
+      - name: Build the test ISO (same files plus unattended install and self test)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y mingw-w64 xorriso unzip python3 qemu-system-x86 qemu-utils socat imagemagick tesseract-ocr
-      - uses: actions/cache@v4
-        with:
-          path: cache
-          key: sources-${{ hashFiles('kit/sources.env', 'scripts/fetch.sh') }}-${{ inputs.reactos_version }}
-      - run: ./scripts/fetch.sh
-      - run: |
-          ./scripts/build-shell.sh
-          python3 tools/make_wallpapers.py build/wallpapers
-          AVOCADOS_UNATTEND=1 ./scripts/build-iso.sh dist/avocadOS-ci.iso
-      - run: EXPECT=avocadOS ./scripts/qemu-smoke.sh dist/avocadOS-ci.iso dist/shots-install 30 install
-      - name: Upload install screenshots
+          AVOCADOS_TEST=1 ./scripts/stage-apps.sh full
+          AVOCADOS_UNATTEND=1 ./scripts/build-iso.sh dist/avocados-test.iso
+      - name: Install in QEMU, open the apps, take screenshots
+        continue-on-error: true
+        run: EXPECT=avocados ./scripts/qemu-smoke.sh dist/avocados-test.iso dist/shots-full 40 install
+      - name: Collect the shell log from the installed disk
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: screenshots-install
-          path: dist/shots-install/*.png
+        run: ./scripts/collect-log.sh dist/shots-full
+      - name: Publish screenshots
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts/push-shots.sh dist/shots-full full
