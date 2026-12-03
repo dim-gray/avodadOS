@@ -12,6 +12,9 @@ mkdir -p "$T/config" "$T/wallpapers" "$T/apps" build/unpack
 
 mkdir -p "$T/_system32"
 cp build/avocados-shell.exe "$T/_system32/"
+# also install the shell as explorer.exe, the name ReactOS starts by default (the real explorer is kept as avexplorer.exe)
+mkdir -p "$T/_root"
+cp build/avocados-shell.exe "$T/_root/explorer.exe"
 cp kit/apps.ini "$T/config/"
 cp kit/devtools.html "$T/"
 cp build/wallpapers/*.bmp "$T/wallpapers/"

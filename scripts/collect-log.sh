@@ -20,4 +20,14 @@ echo "== files copied under avocados: $(mdir -/ -b -i "$OUT/disk.raw@@$off" ::/R
 mdir -/ -b -i "$OUT/disk.raw@@$off" ::/ReactOS/avocados 2>/dev/null | head -n 40
 echo "== Firefox / VLC / LibreOffice / Python present?"
 for d in Firefox VLC LibreOffice Python34; do mdir -i "$OUT/disk.raw@@$off" "::/ReactOS/avocados/apps/$d" >/dev/null 2>&1 && echo "$d: yes" || echo "$d: no"; done
+echo "== registry: Winlogon Shell"
+if mcopy -n -i "$OUT/disk.raw@@$off" ::/ReactOS/system32/config/software "$OUT/software.hive" 2>/dev/null; then
+    hivexget "$OUT/software.hive" 'Microsoft\Windows NT\CurrentVersion\Winlogon' Shell 2>&1 | head -n 3
+    hivexget "$OUT/software.hive" 'Microsoft\Windows NT\CurrentVersion\Winlogon' Userinit 2>&1 | head -n 3
+else
+    echo "software hive not found"
+fi
+echo "== system32 avocados-shell.exe / root explorer.exe"
+mdir -i "$OUT/disk.raw@@$off" ::/ReactOS/system32/avocados-shell.exe 2>&1 | tail -n 3
+mdir -i "$OUT/disk.raw@@$off" ::/ReactOS/explorer.exe ::/ReactOS/avexplorer.exe 2>&1 | tail -n 5
 rm -f "$OUT/disk.raw"

@@ -53,6 +53,13 @@ def main():
     os.makedirs(stage)
     subprocess.run(["cabextract", "-q", "-d", stage, a.cab], check=True)
     stock = sorted(os.listdir(stage))
+    moved_explorer = False
+    if os.path.isdir(os.path.join(a.tree, "_root")) and "explorer.exe" in [n.lower() for n in stock]:
+        real = [n for n in stock if n.lower() == "explorer.exe"][0]
+        os.rename(os.path.join(stage, real), os.path.join(stage, "avexplorer.exe"))
+        stock = sorted(os.listdir(stage))
+        moved_explorer = True
+        print("stock explorer.exe kept as avexplorer.exe")
     print("stock cab files:", len(stock))
 
     # walk the tree
@@ -97,6 +104,8 @@ def main():
         rel = "" if rel == "." else rel.replace(os.sep, "/")
         if rel == "_system32":
             did = 2  # the installer's own id for system32: files here end up next to winlogon.exe
+        elif rel == "_root":
+            did = 1  # the installer's own id for the install directory (C:\\ReactOS)
         else:
             did = dir_id(rel) if rel else dir_ids[""]
         for name in sorted(files):
@@ -106,6 +115,8 @@ def main():
                 continue
             src = os.path.join(root, name)
             plain = counts[name.lower()] == 1 and name.lower() not in stock_lower
+            if rel == "_root" and name.lower() == "explorer.exe":
+                plain = True  # replaces the stock explorer.exe (moved aside below)
             if plain:
                 fid = name
                 line = "%s=%d" % (name, did)
@@ -160,6 +171,8 @@ def main():
     text = text[:idx] + "\n; avocados directories\n" + dir_text + text[idx:]
     if not text.endswith("\n"):
         text += "\n"
+    if moved_explorer:
+        file_lines.append("avexplorer.exe=1")
     text += "; avocados files\n" + "\n".join(file_lines) + "\n"
     with open(a.out_inf, "wb") as f:
         f.write(text.replace("\n", "\r\n").encode("latin-1"))

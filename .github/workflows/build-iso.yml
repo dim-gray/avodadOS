@@ -22,7 +22,7 @@ permissions:
 
 env:
   REACTOS_VERSION: ${{ inputs.reactos_version }}
-  TOOLS: mingw-w64 xorriso unzip python3 qemu-system-x86 qemu-utils socat imagemagick tesseract-ocr cabextract gcab p7zip-full msitools mtools dosfstools fdisk
+  TOOLS: mingw-w64 xorriso unzip python3 qemu-system-x86 qemu-utils socat imagemagick tesseract-ocr cabextract gcab p7zip-full msitools mtools dosfstools fdisk libhivex-bin
 
 jobs:
   # Quick preview: just ReactOS + the avocados desktop (no apps). Installs in a few minutes and
