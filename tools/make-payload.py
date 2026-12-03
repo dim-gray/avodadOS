@@ -99,7 +99,7 @@ def main():
             except OSError:
                 shutil.copy2(src, os.path.join(stage, fid))
             total += os.path.getsize(src)
-            file_lines.append('%s=%d,"%s"' % (fid, did, name))
+            file_lines.append('%s=%d,%s' % (fid, did, name))
 
     print("avocados files: %d (%.1f MB), directories: %d, skipped: %d"
           % (len(file_lines), total / 1048576.0, len(dir_lines), skipped))
@@ -112,7 +112,10 @@ def main():
     names = stock + ["av%06d" % i for i in range(1, next_file)]
     if os.path.exists(a.out_cab):
         os.remove(a.out_cab)
-    subprocess.run(["gcab", "--create", os.path.abspath(a.out_cab)] + names, cwd=stage, check=True)
+    help_text = subprocess.run(["gcab", "--help"], capture_output=True, text=True).stdout
+    flags = ["--zip"] if "--zip" in help_text else []
+    print("gcab flags:", flags or "(none, cab will be uncompressed)")
+    subprocess.run(["gcab", "--create"] + flags + [os.path.abspath(a.out_cab)] + names, cwd=stage, check=True)
     print("new cab: %.1f MB" % (os.path.getsize(a.out_cab) / 1048576.0))
     ncf, ncomp = cab_compression(a.out_cab)
     print("new cab: %d folder(s), compression %s" % (ncf, ncomp))

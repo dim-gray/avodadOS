@@ -57,6 +57,8 @@ jobs:
         run: ./scripts/push-shots.sh dist/shots-lite lite
 
   full:
+    # slow (about an hour): runs on manual dispatch or when the commit message contains [full]
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[full]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:

@@ -16,6 +16,8 @@ for p in ::/ReactOS/avocados/shell.log; do
 done
 echo "== avocados folder"
 mdir -i "$OUT/disk.raw@@$off" ::/ReactOS/avocados 2>&1 | head -n 20
+echo "== files copied under avocados: $(mdir -/ -b -i "$OUT/disk.raw@@$off" ::/ReactOS/avocados 2>/dev/null | wc -l)"
+mdir -/ -b -i "$OUT/disk.raw@@$off" ::/ReactOS/avocados 2>/dev/null | grep -i -E 'exe$' | head -n 12
 echo "== Firefox / VLC / LibreOffice / Python present?"
 for d in Firefox VLC LibreOffice Python34; do mdir -i "$OUT/disk.raw@@$off" "::/ReactOS/avocados/apps/$d" >/dev/null 2>&1 && echo "$d: yes" || echo "$d: no"; done
 rm -f "$OUT/disk.raw"
