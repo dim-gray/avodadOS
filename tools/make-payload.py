@@ -107,14 +107,19 @@ def main():
                 fid = name
                 line = "%s=%d" % (name, did)
                 plain_count += 1
+                stage_dst = os.path.join(stage, fid)
             else:
-                fid = "av%06d" % next_file
-                next_file += 1
-                line = "%s=%d,%s" % (fid, did, name)
+                # The installer's rename feature aborts the copy, so duplicates are stored in the
+                # cabinet under their relative path and the inf key is that path.
+                relname = (rel + "/" + name) if rel else name
+                fid = relname
+                line = "%s=%d" % (relname.replace("/", "\\"), dir_ids[""])
+                stage_dst = os.path.join(stage, *relname.split("/"))
+                os.makedirs(os.path.dirname(stage_dst), exist_ok=True)
             try:
-                os.link(src, os.path.join(stage, fid))
+                os.link(src, stage_dst)
             except OSError:
-                shutil.copy2(src, os.path.join(stage, fid))
+                shutil.copy2(src, stage_dst)
             added_names.append(fid)
             total += os.path.getsize(src)
             file_lines.append(line)
@@ -135,6 +140,8 @@ def main():
     flags = ["--zip"] if "--zip" in help_text else []
     print("gcab flags:", flags or "(none, cab will be uncompressed)")
     subprocess.run(["gcab", "--create"] + flags + [os.path.abspath(a.out_cab)] + names, cwd=stage, check=True)
+    listing = subprocess.run(["cabextract", "-l", os.path.abspath(a.out_cab)], capture_output=True, text=True).stdout
+    print("cab entries with a path in the name:", [l.split('|')[-1].strip() for l in listing.splitlines() if '\\' in l.split('|')[-1]][:6])
     print("new cab: %.1f MB" % (os.path.getsize(a.out_cab) / 1048576.0))
     ncf, ncomp = cab_compression(a.out_cab)
     print("new cab: %d folder(s), compression %s" % (ncf, ncomp))

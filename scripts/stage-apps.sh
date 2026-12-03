@@ -21,8 +21,9 @@ fi
 
 if [ "$MODE" = "lite" ]; then
     # two files with the same name exercise the rename path of the installer's file list
-    echo "one" > "$T/config/dup.txt"
-    echo "two" > "$T/wallpapers/dup.txt"
+    mkdir -p "$T/zdup1" "$T/zdup2"
+    echo "one" > "$T/zdup1/dup.txt"
+    echo "two" > "$T/zdup2/dup.txt"
     echo "lite tree ready"; du -sh "$T"; exit 0; fi
 
 # Firefox: the setup exe is a 7z archive; the app is in core/
