@@ -10,7 +10,8 @@ T=build/tree
 rm -rf "$T" build/unpack
 mkdir -p "$T/config" "$T/wallpapers" "$T/apps" build/unpack
 
-cp build/avocados-shell.exe "$T/"
+mkdir -p "$T/_system32"
+cp build/avocados-shell.exe "$T/_system32/"
 cp kit/apps.ini "$T/config/"
 cp kit/devtools.html "$T/"
 cp build/wallpapers/*.bmp "$T/wallpapers/"

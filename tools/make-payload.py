@@ -95,7 +95,10 @@ def main():
         dirs.sort()
         rel = os.path.relpath(root, a.tree)
         rel = "" if rel == "." else rel.replace(os.sep, "/")
-        did = dir_id(rel) if rel else dir_ids[""]
+        if rel == "_system32":
+            did = 2  # the installer's own id for system32: files here end up next to winlogon.exe
+        else:
+            did = dir_id(rel) if rel else dir_ids[""]
         for name in sorted(files):
             if any(c in BAD_CHARS for c in name) or "," in name or name != name.strip():
                 print("skipping file with unsupported name:", os.path.join(rel, name))

@@ -11,8 +11,8 @@ text = open(src, "rb").read().decode("utf-16")  # the BOM is consumed here
 
 block = (
     "\r\n; avocados: use the avocados shell instead of explorer\r\n"
-    'HKLM,"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon","Shell",0x00020000,'
-    '"%SystemRoot%\\avocados\\avocados-shell.exe"\r\n'
+    'HKLM,"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon","Shell",0x00000000,'
+    '"avocados-shell.exe"\r\n'
 )
 idx = text.find("[AddReg]")
 if idx < 0:

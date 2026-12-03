@@ -1724,9 +1724,14 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hprev, LPSTR cmd, int show)
     (void)cmd;
     (void)show;
 
-    GetModuleFileNameA(NULL, g_dir, MAX_PATH);
-    s = strrchr(g_dir, '\\');
-    if (s) *s = 0;
+    /* the shell exe lives in system32; its data lives in %SystemRoot%\avocados */
+    if (GetEnvironmentVariableA("SystemRoot", g_dir, MAX_PATH) == 0) {
+        GetModuleFileNameA(NULL, g_dir, MAX_PATH);
+        s = strrchr(g_dir, '\\');
+        if (s) *s = 0;
+    } else {
+        lstrcatA(g_dir, "\\avocados");
+    }
 
     g_sw = GetSystemMetrics(SM_CXSCREEN);
     g_sh = GetSystemMetrics(SM_CYSCREEN);
