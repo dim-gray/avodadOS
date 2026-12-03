@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 # shellcheck source=../kit/sources.env
 source kit/sources.env
 mkdir -p cache
-UA="Mozilla/5.0 (avocadOS build)"
+UA="Mozilla/5.0 (avocados build)"
 
 dl() { # url outfile
     local url="$1" out="$2"

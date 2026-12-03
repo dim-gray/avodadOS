@@ -1,26 +1,23 @@
 # discontinued for now........
-# avocadOS
+# avocados
 
-A lightweight 32-bit desktop built on [ReactOS](https://reactos.org/). It remasters the ReactOS install disc and adds:
+A lightweight 32-bit desktop built on [ReactOS](https://reactos.org/). It remasters the ReactOS install disc so the installer itself puts everything on the disk:
 
-- the avocadOS shell: a full-screen tile launcher with a taskbar, clock and switchable wallpapers
+- the avocados shell: a Windows 11 style floating dock, Start menu, tray and switchable wallpapers
 - Firefox 52 ESR, VLC 2.2.8, LibreOffice 5.4 (Writer, Calc, Impress, Draw, Base, Math) and Python 3.4
 - a Dev Tools page with install links and compatibility notes for C/C++, Java and Rust
 
-The ISO is built by GitHub Actions, not on a developer machine, so every build is downloaded fresh and boot-tested in QEMU.
+The ISO is built by GitHub Actions, so every build is downloaded fresh and boot-tested in QEMU.
 
 ## Getting the ISO
 
-1. Open the **Actions** tab and pick the latest successful **build-iso** run (or run it with *Run workflow*).
-2. Download the `avocadOS-iso` artifact and unzip it to get `avocadOS.iso`.
-3. Tick *publish_release* when you run the workflow to get the ISO as a normal release download instead.
+1. Open the **Actions** tab and pick the latest successful **build-iso** run started with *Run workflow* (or a `[full]` commit).
+2. Download the `avocados-iso` artifact and unzip it to get `avocados.iso`.
+3. Tick *publish_release* to get the ISO as a normal release download instead.
 
 ## Installing
 
-1. Boot the ISO in VirtualBox or QEMU first (give it 1 GB of RAM) before trying real hardware.
-2. Install ReactOS as usual.
-3. Open a command prompt and run `D:\avocados\first-boot.cmd` (use your CD drive letter). It copies the shell, installs the apps silently and makes avocadOS the default desktop.
-4. Restart.
+Boot the ISO (VirtualBox or QEMU with 1 GB RAM first) and install ReactOS as usual. The apps and the avocados desktop are copied by the installer; there is no extra script and no restart. The desktop appears on first boot.
 
 ## What to expect
 
