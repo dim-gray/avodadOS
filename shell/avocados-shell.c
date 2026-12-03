@@ -27,7 +27,7 @@
 
 typedef unsigned int u32;
 
-#define MAX_APPS   48
+#define MAX_APPS   200
 #define MAX_TASKS  20
 #define MAX_WALLS  32
 #define MAX_HITS   160
@@ -455,6 +455,7 @@ static void TextR(Surf *s, HFONT f, const char *t, int x, int y, int w, int h, u
 
 typedef struct {
     char name[48], cmd[300], args[300], glyph[4];
+    int iconIndex;
     u32 badge;
     int hasBadge, installedChecked, installed;
     HICON icon;
@@ -462,6 +463,8 @@ typedef struct {
 } App;
 
 static App g_apps[MAX_APPS];
+static int g_ncfg, g_allView, g_allScroll;
+static void ScanStartMenu(void);
 static int g_napps;
 static int g_dockApps[MAX_APPS], g_ndockApps;
 static int g_rec[8], g_nrec;
@@ -470,7 +473,7 @@ static char g_recSub[8][64];
 static void AddApp(const char *line)
 {
     const char *eq = strchr(line, '=');
-    char val[700], *fld[4] = {"", "", "", ""}, *p;
+    char val[700], *fld[5] = {"", "", "", "", ""}, *p;
     char rawcmd[300], rawargs[300];
     int i;
     App *a;
@@ -484,7 +487,7 @@ static void AddApp(const char *line)
     lstrcpynA(val, eq + 1, sizeof(val));
 
     fld[0] = val;
-    for (i = 1, p = val; i < 4 && (p = strchr(p, '|')) != NULL; i++) {
+    for (i = 1, p = val; i < 5 && (p = strchr(p, '|')) != NULL; i++) {
         *p++ = 0;
         fld[i] = p;
     }
@@ -497,6 +500,7 @@ static void AddApp(const char *line)
         a->hasBadge = 1;
     }
     lstrcpynA(a->glyph, fld[3][0] ? fld[3] : "", sizeof(a->glyph));
+    a->iconIndex = fld[4][0] ? atoi(fld[4]) : 0;
     g_napps++;
 }
 
@@ -539,7 +543,75 @@ static void LoadConfig(void)
                 g_rec[g_nrec++] = i;
             }
         }
+    g_ncfg = g_napps;
+    ScanStartMenu();
     Log("config: %d apps, %d in dock, %d recommended", g_napps, g_ndockApps, g_nrec);
+}
+
+
+static int HaveName(const char *n)
+{
+    int i;
+    for (i = 0; i < g_napps; i++)
+        if (!lstrcmpiA(g_apps[i].name, n)) return 1;
+    return 0;
+}
+
+static void ScanDir(const char *dir, int depth)
+{
+    char pat[MAX_PATH], full[MAX_PATH];
+    WIN32_FIND_DATAA fd;
+    HANDLE h;
+    wsprintfA(pat, "%s\\*", dir);
+    h = FindFirstFileA(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        int len = lstrlenA(fd.cFileName);
+        if (fd.cFileName[0] == '.') continue;
+        wsprintfA(full, "%s\\%s", dir, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if (depth < 3) ScanDir(full, depth + 1);
+        } else if (len > 4 && !lstrcmpiA(fd.cFileName + len - 4, ".lnk") && g_napps < MAX_APPS) {
+            char nm[48];
+            App *a;
+            lstrcpynA(nm, fd.cFileName, (int)sizeof(nm) < len - 3 ? (int)sizeof(nm) : len - 3);
+            {
+                char low[48];
+                int k;
+                for (k = 0; nm[k]; k++) low[k] = (nm[k] >= 'A' && nm[k] <= 'Z') ? nm[k] + 32 : nm[k];
+                low[k] = 0;
+                if (strstr(low, "uninstall") || strstr(low, "readme") || strstr(low, "release notes")) continue;
+            }
+            if (HaveName(nm)) continue;
+            a = &g_apps[g_napps++];
+            ZeroMemory(a, sizeof(*a));
+            lstrcpynA(a->name, nm, sizeof(a->name));
+            lstrcpynA(a->cmd, full, sizeof(a->cmd));
+        }
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+}
+
+/* Programs installed later show up like in Windows: every shortcut under Start Menu\Programs. */
+static void ScanStartMenu(void)
+{
+    char base[MAX_PATH], dir[MAX_PATH];
+    static const char *envs[] = {"ALLUSERSPROFILE", "USERPROFILE"};
+    int i;
+    for (i = g_ncfg; i < g_napps; i++)
+        if (g_apps[i].icon) DestroyIcon(g_apps[i].icon);
+    g_napps = g_ncfg;
+    for (i = 0; i < 2; i++) {
+        if (!GetEnvironmentVariableA(envs[i], base, sizeof(base))) continue;
+        wsprintfA(dir, "%s\\Start Menu\\Programs", base);
+        ScanDir(dir, 0);
+    }
+    Log("start menu scan: %d programs found", g_napps - g_ncfg);
+}
+
+static int CmpApps(const void *a, const void *b)
+{
+    return lstrcmpiA(g_apps[*(const int *)a].name, g_apps[*(const int *)b].name);
 }
 
 static int AppInstalled(App *a)
@@ -587,8 +659,18 @@ static void LoadAppIcon(App *a)
     HICON large = NULL, small = NULL;
     if (a->iconTried) return;
     a->iconTried = 1;
-    if (a->cmd[0] == '@') return;
-    if (ExtractIconExA(a->cmd, 0, &large, &small, 1) > 0) {
+    if (a->cmd[0] == '@') {
+        if (ExtractIconExA("shell32.dll", 34, &large, &small, 1) > 0) {
+            a->icon = large ? large : small;
+            if (large && small) DestroyIcon(small);
+        }
+        return;
+    }
+    if (ExtractIconExA(a->cmd, a->iconIndex, &large, &small, 1) <= 0) {
+        SHFILEINFOA fi;
+        ZeroMemory(&fi, sizeof(fi));
+        if (SHGetFileInfoA(a->cmd, 0, &fi, sizeof(fi), SHGFI_ICON | SHGFI_LARGEICON)) a->icon = fi.hIcon;
+    } else {
         if (large) a->icon = large;
         else a->icon = small;
         if (large && small) DestroyIcon(small);
@@ -622,7 +704,7 @@ static void DrawAppIcon(Surf *s, App *a, int x, int y, int size)
 
 enum {
     HK_START = 1, HK_SEARCH, HK_APP, HK_WIN, HK_REC, HK_RESULT, HK_BOX, HK_POWER,
-    HK_RESTART, HK_SHUTDOWN, HK_WALL
+    HK_RESTART, HK_SHUTDOWN, HK_WALL, HK_ALL
 };
 
 typedef struct {
@@ -1209,23 +1291,45 @@ static void PaintStart(void)
         HitAdd(&g_start, 20, h - 64 - 56, w - 40, 44, HK_RESULT, 100);
         TextR(s, g_fNormal, buf, 32, h - 64 - 56, w - 64, 44, PK(226, 234, 224), DT_LEFT | DT_VCENTER);
     } else {
-        /* pinned */
-        TextR(s, g_fBold, "Pinned", 28, 82, 200, 22, PK(246, 248, 244), DT_LEFT | DT_VCENTER);
-        y = 112;
-        for (i = 0; i < g_napps && i < cols * g_rowsP; i++) {
-            int cx = 24 + (i % cols) * cellw, cy = y + (i / cols) * 92;
-            if (g_apps[i].cmd[0] == '@') {
-                /* special actions keep their place in the grid */
-            }
-            if (IsHot(&g_start, HK_APP, i))
-                FillRR(s, cx + 2, cy, cellw - 4, 88, 9, PK(255, 255, 255), 30);
-            HitAdd(&g_start, cx, cy, cellw, 88, HK_APP, i);
-            DrawAppIcon(s, &g_apps[i], cx + (cellw - 40) / 2, cy + 10, 40);
-            TextR(s, g_fSmall, g_apps[i].name, cx + 2, cy + 58, cellw - 4, 24, PK(240, 244, 238),
+        /* pinned, or the full list of installed programs */
+        {
+            int order[MAX_APPS], n = 0, rows, first;
+            int btnw = 96;
+            TextR(s, g_fBold, g_allView ? "All apps" : "Pinned", 28, 82, 200, 22, PK(246, 248, 244), DT_LEFT | DT_VCENTER);
+            if (IsHot(&g_start, HK_ALL, 0)) FillRR(s, w - 24 - btnw, 80, btnw, 26, 7, PK(255, 255, 255), 34);
+            else FillRR(s, w - 24 - btnw, 80, btnw, 26, 7, PK(255, 255, 255), 18);
+            HitAdd(&g_start, w - 24 - btnw, 80, btnw, 26, HK_ALL, 0);
+            TextR(s, g_fSmall, g_allView ? "< Back" : "All apps >", w - 24 - btnw, 80, btnw, 26, PK(246, 248, 244),
                   DT_CENTER | DT_VCENTER);
+            y = 112;
+            if (g_allView) {
+                int k;
+                for (k = 0; k < g_napps; k++)
+                    if (g_apps[k].cmd[0] != '@') order[n++] = k;
+                qsort(order, (size_t)n, sizeof(int), CmpApps);
+                rows = g_rowsP + g_rowsR + 1;
+                if (g_allScroll > (n + cols - 1) / cols - rows) g_allScroll = (n + cols - 1) / cols - rows;
+                if (g_allScroll < 0) g_allScroll = 0;
+                first = g_allScroll * cols;
+            } else {
+                for (i = 0; i < g_napps && i < g_ncfg; i++) order[n++] = i;
+                rows = g_rowsP;
+                first = 0;
+            }
+            for (i = 0; i < cols * rows && first + i < n; i++) {
+                int ai = order[first + i];
+                int cx = 24 + (i % cols) * cellw, cy = y + (i / cols) * 92;
+                if (IsHot(&g_start, HK_APP, ai))
+                    FillRR(s, cx + 2, cy, cellw - 4, 88, 9, PK(255, 255, 255), 30);
+                HitAdd(&g_start, cx, cy, cellw, 88, HK_APP, ai);
+                DrawAppIcon(s, &g_apps[ai], cx + (cellw - 40) / 2, cy + 10, 40);
+                TextR(s, g_fSmall, g_apps[ai].name, cx + 2, cy + 58, cellw - 4, 24, PK(240, 244, 238),
+                      DT_CENTER | DT_VCENTER);
+            }
         }
         /* recommended */
         y = 112 + g_rowsP * 92 + 14;
+        if (!g_allView) {
         TextR(s, g_fBold, "Recommended", 28, y, 220, 22, PK(246, 248, 244), DT_LEFT | DT_VCENTER);
         y += 30;
         for (i = 0; i < g_nrec && i < g_rowsR * 2; i++) {
@@ -1238,6 +1342,7 @@ static void PaintStart(void)
                   DT_LEFT | DT_VCENTER);
             TextR(s, g_fSmall, g_recSub[i], cx + 50, cy + 25, cw - 62, 18, PK(190, 202, 188),
                   DT_LEFT | DT_VCENTER);
+        }
         }
     }
 
@@ -1291,6 +1396,9 @@ static void ShowStart(int open)
     g_q[0] = 0;
     g_sel = 0;
     g_powerOpen = 0;
+    g_allView = 0;
+    g_allScroll = 0;
+    ScanStartMenu();
     StartMetrics(&w, &h);
     x = (g_sw - w) / 2;
     y = g_sh - DOCK_GAP - DOCK_H - 12 - h;
@@ -1473,6 +1581,12 @@ static void Activate(Panel *p, int hit)
     case HK_SHUTDOWN:
         DoPower(0);
         break;
+    case HK_ALL:
+        g_allView = !g_allView;
+        g_allScroll = 0;
+        PaintStart();
+        Present(&g_start);
+        break;
     case HK_WALL:
         NextWallpaper();
         PaintStart();
@@ -1508,8 +1622,56 @@ static void LoadAutotest(void)
     Log("autotest: %d steps, first after %ds, then every %ds", g_nsteps, g_stepWait, g_stepDelay);
 }
 
+static char g_sheetPath[300];
+static LRESULT CALLBACK SheetProc(HWND h, UINT m, WPARAM w, LPARAM l)
+{
+    if (m == WM_PAINT) {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(h, &ps);
+        int i, n = ExtractIconExA(g_sheetPath, -1, NULL, NULL, 0);
+        char t[16];
+        RECT all = {0, 0, 1024, 400};
+        FillRect(dc, &all, (HBRUSH)GetStockObject(WHITE_BRUSH));
+        SetBkMode(dc, TRANSPARENT);
+        for (i = 0; i < n && i < 60; i++) {
+            HICON ic = NULL;
+            int x = 8 + (i % 15) * 66, y = 8 + (i / 15) * 80;
+            if (ExtractIconExA(g_sheetPath, i, &ic, NULL, 1) > 0 && ic) {
+                DrawIconEx(dc, x + 8, y, ic, 32, 32, 0, NULL, DI_NORMAL);
+                DestroyIcon(ic);
+            }
+            wsprintfA(t, "%d", i);
+            TextOutA(dc, x + 10, y + 40, t, lstrlenA(t));
+        }
+        EndPaint(h, &ps);
+        return 0;
+    }
+    return DefWindowProcA(h, m, w, l);
+}
+
+static void ShowIconSheet(const char *path)
+{
+    static int reg;
+    HWND h;
+    if (!reg) {
+        WNDCLASSA wc;
+        ZeroMemory(&wc, sizeof(wc));
+        wc.lpfnWndProc = SheetProc;
+        wc.hInstance = GetModuleHandle(NULL);
+        wc.lpszClassName = "AvoSheet";
+        RegisterClassA(&wc);
+        reg = 1;
+    }
+    ExpandEnvironmentStringsA(path, g_sheetPath, sizeof(g_sheetPath));
+    Log("icon sheet for %s: %d icons", g_sheetPath, ExtractIconExA(g_sheetPath, -1, NULL, NULL, 0));
+    h = CreateWindowExA(WS_EX_TOPMOST, "AvoSheet", "icons", WS_POPUP | WS_VISIBLE, 0, 0, 1024, 400,
+                        NULL, NULL, GetModuleHandle(NULL), NULL);
+    if (h) InvalidateRect(h, NULL, TRUE);
+}
+
 static void AutotestTick(void)
 {
+    char *s;
     char *s;
     if (g_nsteps == 0 || g_stepNow >= g_nsteps) return;
     if (g_stepWait > 0) {
@@ -1522,6 +1684,7 @@ static void AutotestTick(void)
     if (!strcmp(s, "start")) ShowStart(1);
     else if (!strcmp(s, "closestart")) ShowStart(0);
     else if (!strcmp(s, "wall")) NextWallpaper();
+    else if (!strncmp(s, "icons:", 6)) ShowIconSheet(s + 6);
     else if (!strncmp(s, "type:", 5)) {
         lstrcpynA(g_q, s + 5, sizeof(g_q));
         g_qlen = (int)strlen(g_q);
@@ -1598,6 +1761,13 @@ static LRESULT CALLBACK PanelProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         if (hit >= 0) Activate(p, hit);
         return 0;
     }
+    case WM_MOUSEWHEEL:
+        if (p == &g_start && g_allView) {
+            g_allScroll -= (short)HIWORD(wp) > 0 ? 1 : -1;
+            if (g_allScroll < 0) g_allScroll = 0;
+            Repaint(p);
+        }
+        return 0;
     case WM_ACTIVATE:
         if (p == &g_start && LOWORD(wp) == WA_INACTIVE && g_startOpen) ShowStart(0);
         return 0;
