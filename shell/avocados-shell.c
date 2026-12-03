@@ -1672,7 +1672,6 @@ static void ShowIconSheet(const char *path)
 static void AutotestTick(void)
 {
     char *s;
-    char *s;
     if (g_nsteps == 0 || g_stepNow >= g_nsteps) return;
     if (g_stepWait > 0) {
         g_stepWait--;
