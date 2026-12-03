@@ -63,6 +63,8 @@ def main():
     total = 0
     next_dir = FIRST_DIR_ID
     next_file = 1
+    plain_count = 0
+    added_names = []
 
     def dir_id(rel):
         nonlocal next_dir
@@ -81,35 +83,52 @@ def main():
     dir_lines.append((next_dir, "avocados"))
     next_dir += 1
 
+    # count how often each file name occurs (in the tree and in the stock cab): unique names are
+    # stored under their real name, only duplicates get a generated name and are renamed on copy
+    counts = {}
+    for root, dirs, files in os.walk(a.tree):
+        for name in files:
+            counts[name.lower()] = counts.get(name.lower(), 0) + 1
+    stock_lower = {n.lower() for n in stock}
+
     for root, dirs, files in os.walk(a.tree):
         dirs.sort()
         rel = os.path.relpath(root, a.tree)
         rel = "" if rel == "." else rel.replace(os.sep, "/")
         did = dir_id(rel) if rel else dir_ids[""]
         for name in sorted(files):
-            if any(c in BAD_CHARS for c in name) or "," in name:
+            if any(c in BAD_CHARS for c in name) or "," in name or name != name.strip():
                 print("skipping file with unsupported name:", os.path.join(rel, name))
                 skipped += 1
                 continue
             src = os.path.join(root, name)
-            fid = "av%06d" % next_file
-            next_file += 1
+            plain = counts[name.lower()] == 1 and name.lower() not in stock_lower
+            if plain:
+                fid = name
+                line = "%s=%d" % (name, did)
+                plain_count += 1
+            else:
+                fid = "av%06d" % next_file
+                next_file += 1
+                line = "%s=%d,%s" % (fid, did, name)
             try:
                 os.link(src, os.path.join(stage, fid))
             except OSError:
                 shutil.copy2(src, os.path.join(stage, fid))
+            added_names.append(fid)
             total += os.path.getsize(src)
-            file_lines.append('%s=%d,%s' % (fid, did, name))
+            file_lines.append(line)
 
-    print("avocados files: %d (%.1f MB), directories: %d, skipped: %d"
-          % (len(file_lines), total / 1048576.0, len(dir_lines), skipped))
+    print("avocados files: %d (%.1f MB), %d under their own name, %d renamed, directories: %d, skipped: %d"
+          % (len(file_lines), total / 1048576.0, plain_count, len(file_lines) - plain_count,
+             len(dir_lines), skipped))
     if len(stock) + len(file_lines) >= 65000:
         sys.exit("too many files for one cabinet")
     if total > 1.7 * 1024 ** 3:
         sys.exit("payload too large for one cabinet folder (%.1f MB)" % (total / 1048576.0))
 
     # rebuild the cab
-    names = stock + ["av%06d" % i for i in range(1, next_file)]
+    names = stock + added_names
     if os.path.exists(a.out_cab):
         os.remove(a.out_cab)
     help_text = subprocess.run(["gcab", "--help"], capture_output=True, text=True).stdout
