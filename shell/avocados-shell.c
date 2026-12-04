@@ -1688,7 +1688,11 @@ static void AutotestTick(void)
         char cmdl[300], *bar;
         ExpandEnvironmentStringsA(s + 5, cmdl, sizeof(cmdl));
         bar = strchr(cmdl, '|');
-        if (bar) *bar++ = 0;
+        if (bar) {
+            char *t;
+            *bar++ = 0;
+            for (t = bar; *t; t++) if (*t == '~') *t = ',';
+        }
         Log("exec %s | %s -> %ld", cmdl, bar ? bar : "", (long)(INT_PTR)ShellExecuteA(NULL, "open", cmdl, bar && *bar ? bar : NULL, NULL, SW_SHOWNORMAL));
     }
     else if (!strncmp(s, "type:", 5)) {
