@@ -19,6 +19,7 @@
 #endif
 #include <windows.h>
 #include <shellapi.h>
+#include <commctrl.h>
 #include <stdio.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -1452,6 +1453,217 @@ static void DoPower(int restart)
     ExitWindowsEx((restart ? EWX_REBOOT : (EWX_SHUTDOWN | EWX_POWEROFF)) | EWX_FORCEIFHUNG, 0);
 }
 
+
+/* ======================================================================== */
+/* Files: a small folder window (the original explorer cannot open folders  */
+/* while the avocados shell is the shell)                                   */
+/* ======================================================================== */
+
+#define IDC_LIST 101
+#define IDC_PATH 102
+#define IDC_UP   103
+#define IDC_BACK 104
+typedef struct {
+    HWND wnd, list, path;
+    char dir[MAX_PATH];
+    char hist[32][MAX_PATH];
+    int nhist;
+} FilesWin;
+
+static void FilesLoad(FilesWin *f, const char *dir, int pushHist)
+{
+    char pat[MAX_PATH], full[MAX_PATH], title[MAX_PATH + 16];
+    WIN32_FIND_DATAA fd;
+    HANDLE h;
+    int n = 0, pass;
+    LVITEMA it;
+
+    if (pushHist && f->dir[0] && f->nhist < 32) lstrcpynA(f->hist[f->nhist++], f->dir, MAX_PATH);
+    lstrcpynA(f->dir, dir, MAX_PATH);
+    {
+        int l = lstrlenA(f->dir);
+        if (l > 3 && f->dir[l - 1] == '\\') f->dir[l - 1] = 0;
+        if (l == 2 && f->dir[1] == ':') lstrcatA(f->dir, "\\");
+    }
+    SetWindowTextA(f->path, f->dir);
+    wsprintfA(title, "Files - %s", f->dir);
+    SetWindowTextA(f->wnd, title);
+    SendMessageA(f->list, LVM_DELETEALLITEMS, 0, 0);
+    wsprintfA(pat, "%s%s*", f->dir, f->dir[lstrlenA(f->dir) - 1] == '\\' ? "" : "\\");
+    for (pass = 0; pass < 2; pass++) { /* folders first, then files */
+        h = FindFirstFileA(pat, &fd);
+        if (h == INVALID_HANDLE_VALUE) break;
+        do {
+            int isdir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            SHFILEINFOA fi;
+            char sz[32];
+            if (!lstrcmpA(fd.cFileName, ".") || !lstrcmpA(fd.cFileName, "..")) continue;
+            if (isdir != (pass == 0)) continue;
+            wsprintfA(full, "%s%s%s", f->dir, f->dir[lstrlenA(f->dir) - 1] == '\\' ? "" : "\\", fd.cFileName);
+            ZeroMemory(&fi, sizeof(fi));
+            SHGetFileInfoA(full, 0, &fi, sizeof(fi), SHGFI_SYSICONINDEX | SHGFI_SMALLICON);
+            ZeroMemory(&it, sizeof(it));
+            it.mask = LVIF_TEXT | LVIF_IMAGE | LVIF_PARAM;
+            it.iItem = n;
+            it.pszText = fd.cFileName;
+            it.iImage = fi.iIcon;
+            it.lParam = isdir;
+            SendMessageA(f->list, LVM_INSERTITEMA, 0, (LPARAM)&it);
+            if (isdir) lstrcpyA(sz, "");
+            else wsprintfA(sz, "%lu KB", (unsigned long)((fd.nFileSizeLow + 1023) / 1024));
+            it.mask = LVIF_TEXT;
+            it.iSubItem = 1;
+            it.pszText = sz;
+            SendMessageA(f->list, LVM_SETITEMTEXTA, n, (LPARAM)&it);
+            n++;
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+}
+
+static void FilesUp(FilesWin *f)
+{
+    char d[MAX_PATH], *sl;
+    lstrcpynA(d, f->dir, MAX_PATH);
+    sl = strrchr(d, '\\');
+    if (!sl) return;
+    if (sl == d + 2) sl[1] = 0;
+    else *sl = 0;
+    if (lstrcmpiA(d, f->dir)) FilesLoad(f, d, 1);
+}
+
+static void FilesOpenSel(FilesWin *f)
+{
+    int i = (int)SendMessageA(f->list, LVM_GETNEXTITEM, (WPARAM)-1, LVNI_SELECTED);
+    char name[MAX_PATH], full[MAX_PATH];
+    LVITEMA it;
+    if (i < 0) return;
+    ZeroMemory(&it, sizeof(it));
+    it.mask = LVIF_TEXT | LVIF_PARAM;
+    it.iItem = i;
+    it.pszText = name;
+    it.cchTextMax = sizeof(name);
+    SendMessageA(f->list, LVM_GETITEMA, 0, (LPARAM)&it);
+    wsprintfA(full, "%s%s%s", f->dir, f->dir[lstrlenA(f->dir) - 1] == '\\' ? "" : "\\", name);
+    if (it.lParam) FilesLoad(f, full, 1);
+    else ShellExecuteA(NULL, "open", full, NULL, f->dir, SW_SHOWNORMAL);
+}
+
+static LRESULT CALLBACK FilesProc(HWND h, UINT m, WPARAM w, LPARAM l)
+{
+    FilesWin *f = (FilesWin *)GetWindowLongA(h, GWL_USERDATA);
+    switch (m) {
+    case WM_SIZE:
+        if (f) {
+            int cw = LOWORD(l), ch = HIWORD(l);
+            MoveWindow(GetDlgItem(h, IDC_BACK), 6, 6, 30, 24, TRUE);
+            MoveWindow(GetDlgItem(h, IDC_UP), 40, 6, 30, 24, TRUE);
+            MoveWindow(f->path, 76, 6, cw - 82, 24, TRUE);
+            MoveWindow(f->list, 0, 36, cw, ch - 36, TRUE);
+        }
+        return 0;
+    case WM_COMMAND:
+        if (!f) break;
+        if (LOWORD(w) == IDC_UP) FilesUp(f);
+        else if (LOWORD(w) == IDC_BACK && f->nhist > 0) {
+            char d[MAX_PATH];
+            lstrcpynA(d, f->hist[--f->nhist], MAX_PATH);
+            FilesLoad(f, d, 0);
+        } else if (LOWORD(w) == IDOK) {
+            char d[MAX_PATH];
+            GetWindowTextA(f->path, d, sizeof(d));
+            if (GetFileAttributesA(d) != INVALID_FILE_ATTRIBUTES) FilesLoad(f, d, 1);
+        }
+        return 0;
+    case WM_NOTIFY: {
+        NMHDR *nh = (NMHDR *)l;
+        if (f && nh->idFrom == IDC_LIST && (nh->code == NM_DBLCLK || nh->code == NM_RETURN)) FilesOpenSel(f);
+        return 0;
+    }
+    case WM_CLOSE:
+        DestroyWindow(h);
+        return 0;
+    case WM_DESTROY:
+        free(f);
+        return 0;
+    }
+    return DefWindowProcA(h, m, w, l);
+}
+
+/* the path edit box: Enter goes to the folder */
+static WNDPROC g_oldEdit;
+static LRESULT CALLBACK PathEditProc(HWND h, UINT m, WPARAM w, LPARAM l)
+{
+    if (m == WM_KEYDOWN && w == VK_RETURN) {
+        SendMessageA(GetParent(h), WM_COMMAND, IDOK, 0);
+        return 0;
+    }
+    if (m == WM_CHAR && w == VK_RETURN) return 0;
+    return CallWindowProcA(g_oldEdit, h, m, w, l);
+}
+
+static void OpenFolderWindow(const char *dir)
+{
+    static int reg;
+    FilesWin *f;
+    HINSTANCE hi = GetModuleHandle(NULL);
+    LVCOLUMNA col;
+    SHFILEINFOA fi;
+    HIMAGELIST il;
+    HFONT font = g_fSmall;
+    HWND b;
+
+    if (!reg) {
+        WNDCLASSA wc;
+        INITCOMMONCONTROLSEX ic;
+        ic.dwSize = sizeof(ic);
+        ic.dwICC = ICC_LISTVIEW_CLASSES;
+        InitCommonControlsEx(&ic);
+        ZeroMemory(&wc, sizeof(wc));
+        wc.hInstance = hi;
+        wc.lpfnWndProc = FilesProc;
+        wc.hCursor = LoadCursorA(NULL, (LPCSTR)IDC_ARROW);
+        wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+        wc.lpszClassName = "AvoFiles";
+        RegisterClassA(&wc);
+        reg = 1;
+    }
+    f = (FilesWin *)calloc(1, sizeof(*f));
+    if (!f) return;
+    f->wnd = CreateWindowExA(0, "AvoFiles", "Files", WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_CLIPCHILDREN,
+                             120, 60, 720, 480, NULL, NULL, hi, NULL);
+    SetWindowLongA(f->wnd, GWL_USERDATA, (LONG)f);
+    b = CreateWindowExA(0, "BUTTON", "<", WS_CHILD | WS_VISIBLE, 0, 0, 10, 10, f->wnd, (HMENU)IDC_BACK, hi, NULL);
+    SendMessageA(b, WM_SETFONT, (WPARAM)font, TRUE);
+    b = CreateWindowExA(0, "BUTTON", "^", WS_CHILD | WS_VISIBLE, 0, 0, 10, 10, f->wnd, (HMENU)IDC_UP, hi, NULL);
+    SendMessageA(b, WM_SETFONT, (WPARAM)font, TRUE);
+    f->path = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 10, 10,
+                              f->wnd, (HMENU)IDC_PATH, hi, NULL);
+    SendMessageA(f->path, WM_SETFONT, (WPARAM)font, TRUE);
+    g_oldEdit = (WNDPROC)SetWindowLongA(f->path, GWL_WNDPROC, (LONG)PathEditProc);
+    f->list = CreateWindowExA(WS_EX_CLIENTEDGE, WC_LISTVIEWA, "", WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS,
+                              0, 0, 10, 10, f->wnd, (HMENU)IDC_LIST, hi, NULL);
+    SendMessageA(f->list, WM_SETFONT, (WPARAM)font, TRUE);
+    ZeroMemory(&fi, sizeof(fi));
+    il = (HIMAGELIST)SHGetFileInfoA("C:\\", 0, &fi, sizeof(fi), SHGFI_SYSICONINDEX | SHGFI_SMALLICON);
+    if (il) SendMessageA(f->list, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)il);
+    ZeroMemory(&col, sizeof(col));
+    col.mask = LVCF_TEXT | LVCF_WIDTH;
+    col.pszText = "Name";
+    col.cx = 440;
+    SendMessageA(f->list, LVM_INSERTCOLUMNA, 0, (LPARAM)&col);
+    col.pszText = "Size";
+    col.cx = 100;
+    SendMessageA(f->list, LVM_INSERTCOLUMNA, 1, (LPARAM)&col);
+    {
+        RECT rc;
+        GetClientRect(f->wnd, &rc);
+        SendMessageA(f->wnd, WM_SIZE, 0, MAKELPARAM(rc.right, rc.bottom));
+    }
+    FilesLoad(f, dir && dir[0] ? dir : "C:\\", 0);
+    Log("files window: %s", f->dir);
+}
+
 static void LaunchApp(int idx)
 {
     App *a = &g_apps[idx];
@@ -1474,6 +1686,13 @@ static void LaunchApp(int idx)
         Log("launch %s: not installed (%s)", a->name, a->cmd);
         wsprintfA(m, "%s is not installed on this system.", a->name);
         MessageBoxA(NULL, m, "avocados", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    if (strstr(a->cmd, "avexplorer.exe")) {
+        char dir[MAX_PATH], *c;
+        ExpandEnvironmentStringsA(a->args[0] ? a->args : "/e,%SystemDrive%\\", dir, sizeof(dir));
+        c = strchr(dir, ',');
+        OpenFolderWindow(c ? c + 1 : dir);
         return;
     }
     r = ShellExecuteA(NULL, "open", a->cmd, a->args[0] ? a->args : NULL, NULL, SW_SHOWNORMAL);
@@ -2015,17 +2234,14 @@ static void DeskClick(int mx, int my)
     if (hit >= 0 && hit == g_dlastItem && now - g_dlastClick < 600) {
         char *p = g_ditems[hit].path;
         if (hit == 0) {
-            char ex[MAX_PATH], arg[MAX_PATH];
-            GetEnvironmentVariableA("SystemRoot", ex, sizeof(ex));
-            lstrcatA(ex, "\\avexplorer.exe");
-            wsprintfA(arg, "/e,%s", p);
-            ShellExecuteA(NULL, "open", ex, arg, NULL, SW_SHOWNORMAL);
+            OpenFolderWindow(p);
         } else {
             char dir[MAX_PATH], *sl;
             lstrcpynA(dir, p, sizeof(dir));
             sl = strrchr(dir, '\\');
             if (sl) *sl = 0;
-            ShellExecuteA(NULL, "open", p, NULL, dir, SW_SHOWNORMAL);
+            if (GetFileAttributesA(p) & FILE_ATTRIBUTE_DIRECTORY) OpenFolderWindow(p);
+            else ShellExecuteA(NULL, "open", p, NULL, dir, SW_SHOWNORMAL);
         }
         g_dlastItem = -1;
     } else {
