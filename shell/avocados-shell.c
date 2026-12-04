@@ -1684,6 +1684,13 @@ static void AutotestTick(void)
     else if (!strcmp(s, "closestart")) ShowStart(0);
     else if (!strcmp(s, "wall")) NextWallpaper();
     else if (!strncmp(s, "icons:", 6)) ShowIconSheet(s + 6);
+    else if (!strncmp(s, "exec:", 5)) {
+        char cmdl[300], *bar;
+        ExpandEnvironmentStringsA(s + 5, cmdl, sizeof(cmdl));
+        bar = strchr(cmdl, '|');
+        if (bar) *bar++ = 0;
+        Log("exec %s | %s -> %ld", cmdl, bar ? bar : "", (long)(INT_PTR)ShellExecuteA(NULL, "open", cmdl, bar && *bar ? bar : NULL, NULL, SW_SHOWNORMAL));
+    }
     else if (!strncmp(s, "type:", 5)) {
         lstrcpynA(g_q, s + 5, sizeof(g_q));
         g_qlen = (int)strlen(g_q);
