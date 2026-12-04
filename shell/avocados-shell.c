@@ -1601,7 +1601,7 @@ static void Activate(Panel *p, int hit)
 /* automatic self test (only when config\autotest.ini exists)               */
 /* ======================================================================== */
 
-static char g_steps[MAX_STEPS][64];
+static char g_steps[MAX_STEPS][160];
 static int g_nsteps, g_stepNow, g_stepDelay = 40, g_stepWait;
 
 static void LoadAutotest(void)
@@ -1615,7 +1615,7 @@ static void LoadAutotest(void)
     for (p = list; *p && g_nsteps < MAX_STEPS;) {
         q = strchr(p, ',');
         if (q) *q = 0;
-        lstrcpynA(g_steps[g_nsteps++], p, 64);
+        lstrcpynA(g_steps[g_nsteps++], p, 160);
         if (!q) break;
         p = q + 1;
     }
@@ -1839,6 +1839,177 @@ static LRESULT CALLBACK PanelProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcA(h, msg, wp, lp);
 }
 
+
+/* ======================================================================== */
+/* desktop icons: everything in the Desktop folders shows up, like explorer */
+/* ======================================================================== */
+
+#define MAX_DESK 80
+typedef struct {
+    char name[64], path[MAX_PATH];
+    HICON icon;
+} DeskItem;
+static DeskItem g_ditems[MAX_DESK];
+static int g_nditems, g_dsel = -1;
+static DWORD g_dlastClick;
+static int g_dlastItem = -1;
+static unsigned g_dsig;
+
+static void DeskCell(int i, int *x, int *y)
+{
+    int rows = (g_sh - WORK_RESERVE - 16) / 92;
+    if (rows < 1) rows = 1;
+    *x = 8 + (i / rows) * 84;
+    *y = 8 + (i % rows) * 92;
+}
+
+static void DeskAdd(const char *name, const char *path)
+{
+    DeskItem *d;
+    SHFILEINFOA fi;
+    if (g_nditems >= MAX_DESK) return;
+    d = &g_ditems[g_nditems++];
+    ZeroMemory(d, sizeof(*d));
+    lstrcpynA(d->name, name, sizeof(d->name));
+    lstrcpynA(d->path, path, sizeof(d->path));
+    ZeroMemory(&fi, sizeof(fi));
+    if (SHGetFileInfoA(path, 0, &fi, sizeof(fi), SHGFI_ICON | SHGFI_LARGEICON)) d->icon = fi.hIcon;
+}
+
+static void DeskScanDir(const char *dir)
+{
+    char pat[MAX_PATH], full[MAX_PATH], nm[64];
+    WIN32_FIND_DATAA fd;
+    HANDLE h;
+    wsprintfA(pat, "%s\\*", dir);
+    h = FindFirstFileA(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        int len = lstrlenA(fd.cFileName);
+        if (fd.cFileName[0] == '.' || !lstrcmpiA(fd.cFileName, "desktop.ini")) continue;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN) continue;
+        wsprintfA(full, "%s\\%s", dir, fd.cFileName);
+        lstrcpynA(nm, fd.cFileName, sizeof(nm));
+        if (len > 4 && !lstrcmpiA(fd.cFileName + len - 4, ".lnk")) nm[len - 4 < 63 ? len - 4 : 63] = 0;
+        DeskAdd(nm, full);
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+}
+
+/* signature of the folder contents, so the icons are only rebuilt when something changed */
+static unsigned DeskSig(const char *dir, unsigned sig)
+{
+    char pat[MAX_PATH];
+    WIN32_FIND_DATAA fd;
+    HANDLE h;
+    wsprintfA(pat, "%s\\*", dir);
+    h = FindFirstFileA(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return sig;
+    do {
+        const char *c;
+        for (c = fd.cFileName; *c; c++) sig = sig * 31 + (unsigned char)*c;
+        sig = sig * 31 + fd.nFileSizeLow;
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    return sig;
+}
+
+static void DeskDirs(char *a, char *b)
+{
+    char base[MAX_PATH];
+    a[0] = b[0] = 0;
+    if (GetEnvironmentVariableA("USERPROFILE", base, sizeof(base))) wsprintfA(a, "%s\\Desktop", base);
+    if (GetEnvironmentVariableA("ALLUSERSPROFILE", base, sizeof(base))) wsprintfA(b, "%s\\Desktop", base);
+}
+
+static void DeskRescan(int force)
+{
+    char a[MAX_PATH], b[MAX_PATH], sysd[MAX_PATH];
+    unsigned sig;
+    int i;
+    DeskDirs(a, b);
+    sig = DeskSig(b, DeskSig(a, 17));
+    if (!force && sig == g_dsig) return;
+    g_dsig = sig;
+    for (i = 0; i < g_nditems; i++)
+        if (g_ditems[i].icon) DestroyIcon(g_ditems[i].icon);
+    g_nditems = 0;
+    g_dsel = -1;
+    if (GetEnvironmentVariableA("SystemDrive", sysd, sizeof(sysd))) lstrcatA(sysd, "\\");
+    else lstrcpyA(sysd, "C:\\");
+    DeskAdd("This PC", sysd);
+    if (a[0]) DeskScanDir(a);
+    if (b[0]) DeskScanDir(b);
+    InvalidateRect(g_deskWnd, NULL, FALSE);
+}
+
+static void DeskPaintIcons(HDC dc)
+{
+    int i;
+    HFONT old = (HFONT)SelectObject(dc, g_fSmall);
+    SetBkMode(dc, TRANSPARENT);
+    for (i = 0; i < g_nditems; i++) {
+        int x, y;
+        RECT r, sh;
+        DeskCell(i, &x, &y);
+        if (i == g_dsel) {
+            HBRUSH br = CreateSolidBrush(RGB(70, 120, 70));
+            RECT hl = {x + 2, y, x + 78, y + 88};
+            FillRect(dc, &hl, br);
+            DeleteObject(br);
+        }
+        if (g_ditems[i].icon) DrawIconEx(dc, x + 22, y + 6, g_ditems[i].icon, 32, 32, 0, NULL, DI_NORMAL);
+        r.left = x + 4; r.right = x + 76; r.top = y + 44; r.bottom = y + 86;
+        sh = r;
+        OffsetRect(&sh, 1, 1);
+        SetTextColor(dc, RGB(0, 0, 0));
+        DrawTextA(dc, g_ditems[i].name, -1, &sh, DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
+        SetTextColor(dc, RGB(255, 255, 255));
+        DrawTextA(dc, g_ditems[i].name, -1, &r, DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
+    }
+    SelectObject(dc, old);
+}
+
+static int DeskHit(int mx, int my)
+{
+    int i;
+    for (i = 0; i < g_nditems; i++) {
+        int x, y;
+        DeskCell(i, &x, &y);
+        if (mx >= x + 2 && mx < x + 78 && my >= y && my < y + 88) return i;
+    }
+    return -1;
+}
+
+static void DeskClick(int mx, int my)
+{
+    int hit = DeskHit(mx, my);
+    DWORD now = GetTickCount();
+    int old = g_dsel;
+    g_dsel = hit;
+    if (hit >= 0 && hit == g_dlastItem && now - g_dlastClick < 600) {
+        char *p = g_ditems[hit].path;
+        if (hit == 0) {
+            char ex[MAX_PATH], arg[MAX_PATH];
+            GetEnvironmentVariableA("SystemRoot", ex, sizeof(ex));
+            lstrcatA(ex, "\\avexplorer.exe");
+            wsprintfA(arg, "/e,%s", p);
+            ShellExecuteA(NULL, "open", ex, arg, NULL, SW_SHOWNORMAL);
+        } else {
+            char dir[MAX_PATH], *sl;
+            lstrcpynA(dir, p, sizeof(dir));
+            sl = strrchr(dir, '\\');
+            if (sl) *sl = 0;
+            ShellExecuteA(NULL, "open", p, NULL, dir, SW_SHOWNORMAL);
+        }
+        g_dlastItem = -1;
+    } else {
+        g_dlastItem = hit;
+        g_dlastClick = now;
+    }
+    if (old != g_dsel) InvalidateRect(g_deskWnd, NULL, FALSE);
+}
+
 static LRESULT CALLBACK DeskProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
@@ -1852,12 +2023,17 @@ static LRESULT CALLBACK DeskProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             BitBlt(dc, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right - ps.rcPaint.left,
                    ps.rcPaint.bottom - ps.rcPaint.top, g_desk.dc, ps.rcPaint.left, ps.rcPaint.top, SRCCOPY);
         }
+        DeskPaintIcons(dc);
         EndPaint(h, &ps);
         return 0;
     }
     case WM_LBUTTONDOWN:
     case WM_RBUTTONDOWN:
         if (g_startOpen) ShowStart(0);
+        DeskClick((short)LOWORD(lp), (short)HIWORD(lp));
+        return 0;
+    case WM_TIMER:
+        DeskRescan(0);
         return 0;
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
@@ -1948,7 +2124,22 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hprev, LPSTR cmd, int show)
     InvalidateRect(g_deskWnd, NULL, FALSE);
 
     RegisterHotKey(g_dock.hwnd, 1, MOD_CONTROL, VK_ESCAPE);
+    /* tell the original explorer.exe a shell is already running, so "Files" just opens a folder window */
+    {
+        typedef BOOL (WINAPI *SetShellWindowFn)(HWND);
+        SetShellWindowFn fn = (SetShellWindowFn)GetProcAddress(GetModuleHandleA("user32.dll"), "SetShellWindow");
+        WNDCLASSA tc;
+        ZeroMemory(&tc, sizeof(tc));
+        tc.hInstance = hi;
+        tc.lpfnWndProc = DefWindowProcA;
+        tc.lpszClassName = "Shell_TrayWnd";
+        RegisterClassA(&tc);
+        CreateWindowExA(WS_EX_TOOLWINDOW, "Shell_TrayWnd", "", WS_POPUP, 0, 0, 0, 0, NULL, NULL, hi, NULL);
+        if (fn) Log("SetShellWindow: %d", (int)fn(g_deskWnd));
+    }
     SetTimer(g_dock.hwnd, 1, 1000, NULL);
+    DeskRescan(1);
+    SetTimer(g_deskWnd, 2, 2000, NULL);
     LoadAutotest();
     Log("shell ready");
 
