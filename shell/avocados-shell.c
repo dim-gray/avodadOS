@@ -1693,7 +1693,21 @@ static void AutotestTick(void)
             *bar++ = 0;
             for (t = bar; *t; t++) if (*t == '~') *t = ',';
         }
-        Log("exec %s | %s -> %ld", cmdl, bar ? bar : "", (long)(INT_PTR)ShellExecuteA(NULL, "open", cmdl, bar && *bar ? bar : NULL, NULL, SW_SHOWNORMAL));
+        {
+            SHELLEXECUTEINFOA se;
+            ZeroMemory(&se, sizeof(se));
+            se.cbSize = sizeof(se);
+            se.fMask = SEE_MASK_NOCLOSEPROCESS;
+            se.lpFile = cmdl;
+            se.lpParameters = bar && *bar ? bar : NULL;
+            se.nShow = SW_SHOWNORMAL;
+            if (ShellExecuteExA(&se) && se.hProcess) {
+                DWORD rc = WaitForSingleObject(se.hProcess, 8000), ec = 0;
+                GetExitCodeProcess(se.hProcess, &ec);
+                Log("exec %s | %s -> wait %lu, exit code 0x%lx (259 = still running)", cmdl, bar ? bar : "", rc, ec);
+                CloseHandle(se.hProcess);
+            } else Log("exec %s | %s -> failed, error %lu", cmdl, bar ? bar : "", GetLastError());
+        }
     }
     else if (!strncmp(s, "type:", 5)) {
         lstrcpynA(g_q, s + 5, sizeof(g_q));
