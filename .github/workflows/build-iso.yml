@@ -46,7 +46,7 @@ jobs:
           AVOCADOS_TEST=1 ./scripts/stage-apps.sh lite
           AVOCADOS_UNATTEND=1 ./scripts/build-iso.sh dist/avocados-lite.iso
       - name: Install in QEMU and watch the desktop
-        run: EXPECT=avocados ./scripts/qemu-smoke.sh dist/avocados-lite.iso dist/shots-lite 14 install
+        run: EXPECT="This PC" ./scripts/qemu-smoke.sh dist/avocados-lite.iso dist/shots-lite 14 install
       - name: Collect the shell log from the installed disk
         if: always()
         run: ./scripts/collect-log.sh dist/shots-lite
@@ -96,7 +96,7 @@ jobs:
           AVOCADOS_UNATTEND=1 ./scripts/build-iso.sh dist/avocados-test.iso
       - name: Install in QEMU, open the apps, take screenshots
         continue-on-error: true
-        run: EXPECT=avocados ./scripts/qemu-smoke.sh dist/avocados-test.iso dist/shots-full 40 install
+        run: EXPECT="This PC" ./scripts/qemu-smoke.sh dist/avocados-test.iso dist/shots-full 40 install
       - name: Collect the shell log from the installed disk
         if: always()
         run: ./scripts/collect-log.sh dist/shots-full

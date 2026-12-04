@@ -1624,6 +1624,14 @@ static void OpenFolderWindow(const char *dir)
         wc.lpfnWndProc = FilesProc;
         wc.hCursor = LoadCursorA(NULL, (LPCSTR)IDC_ARROW);
         wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+        {
+            char ex[MAX_PATH];
+            HICON big = NULL;
+            GetEnvironmentVariableA("SystemRoot", ex, sizeof(ex));
+            lstrcatA(ex, "\\avexplorer.exe");
+            ExtractIconExA(ex, 0, &big, NULL, 1);
+            wc.hIcon = big;
+        }
         wc.lpszClassName = "AvoFiles";
         RegisterClassA(&wc);
         reg = 1;
