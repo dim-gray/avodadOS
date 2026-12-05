@@ -1,0 +1,29 @@
+13:41:17 ---- avocados shell starting, screen 1024x768, dir C:\ReactOS\avocados
+13:41:17 font face: Tahoma
+13:41:17 start menu scan: 30 programs found
+13:41:17 config: 44 apps, 6 in dock, 4 recommended
+13:41:18 wallpaper bloom-dusk.bmp (1280x720) ok
+13:41:19 SetShellWindow: 1
+13:41:19 autotest: 11 steps, first after 45s, then every 35s
+13:41:19 shell ready
+13:42:06 autotest step: start
+13:42:06 start menu scan: 30 programs found
+13:42:43 autotest step: type:wri
+13:42:56 launch Writer: ShellExecute returned 33 (error 0)
+13:43:19 autotest step: closestart
+13:43:56 autotest step: launch:Writer
+13:43:56 launch Writer: ShellExecute returned 33 (error 0)
+13:44:33 autotest step: launch:Firefox
+13:44:33 launch Firefox: ShellExecute returned 33 (error 0)
+13:45:10 autotest step: launch:VLC
+13:45:10 launch VLC: ShellExecute returned 33 (error 0)
+13:45:46 autotest step: launch:Calc
+13:45:46 launch Calc: ShellExecute returned 33 (error 0)
+13:46:23 autotest step: launch:Python
+13:46:23 launch Python: ShellExecute returned 33 (error 0)
+13:47:00 autotest step: launch:Files
+13:47:00 files window: C:\
+13:47:36 autotest step: start
+13:47:36 start menu scan: 30 programs found
+13:48:13 autotest step: wall
+13:48:14 wallpaper bloom-ember.bmp (1280x720) ok
