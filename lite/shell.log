@@ -1,0 +1,13 @@
+13:36:03 ---- avocados shell starting, screen 1024x768, dir C:\ReactOS\avocados
+13:36:03 font face: Tahoma
+13:36:03 start menu scan: 30 programs found
+13:36:03 config: 44 apps, 6 in dock, 4 recommended
+13:36:05 wallpaper bloom-dusk.bmp (1280x720) ok
+13:36:06 SetShellWindow: 1
+13:36:07 autotest: 3 steps, first after 40s, then every 40s
+13:36:07 shell ready
+13:36:48 autotest step: closestart
+13:37:30 autotest step: launch:Files
+13:37:30 files window: C:\
+13:38:12 autotest step: wall
+13:38:13 wallpaper bloom-ember.bmp (1280x720) ok
